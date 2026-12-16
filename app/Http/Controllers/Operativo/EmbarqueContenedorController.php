@@ -71,11 +71,17 @@ class EmbarqueContenedorController extends Controller
             'tipo_contenedor' => ['nullable', 'string', 'max:50'],
             'cantidad' => ['nullable', 'integer', 'min:1'],
             'numero_contenedor' => ['nullable', 'string', 'max:20'],
-            'numero_sello' => ['nullable', 'string', 'max:20'],
+            'numero_sello' => ['nullable', 'string', 'max:100'],
             'peso_kg' => ['nullable', 'numeric'],
             'volumen_cbm' => ['nullable', 'numeric'],
             'descripcion_mercancia' => ['nullable', 'string'],
             'fecha_devolucion' => ['nullable', 'date'],
+        ], [
+            'numero_contenedor.max' => 'El número de contenedor no puede tener más de 20 caracteres.',
+            'numero_sello.max' => 'El número de sello no puede tener más de 100 caracteres.',
+            'peso_kg.numeric' => 'El peso tiene que ser un número.',
+            'volumen_cbm.numeric' => 'El volumen tiene que ser un número.',
+            'fecha_devolucion.date' => 'La fecha de devolución no es válida.',
         ]);
     }
 

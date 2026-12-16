@@ -126,6 +126,19 @@ export default function ContenedorFila({ contenedor, rutaActualizar, onEliminar 
                         />
                     </div>
 
+                    {/* Cualquier error de validación tiene que verse: si no, el
+                        guardado falla en silencio y el contenedor queda sin
+                        datos (pasó con sellos de más de 20 caracteres). */}
+                    {Object.entries(errors).filter(([campo]) => campo !== 'tipo_contenedor').length > 0 && (
+                        <ul className="w-full rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
+                            {Object.entries(errors)
+                                .filter(([campo]) => campo !== 'tipo_contenedor')
+                                .map(([campo, mensaje]) => (
+                                    <li key={campo}>{mensaje}</li>
+                                ))}
+                        </ul>
+                    )}
+
                     <div className="flex gap-2">
                         <button
                             type="submit"
