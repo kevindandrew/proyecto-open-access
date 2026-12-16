@@ -13,13 +13,15 @@ class CargaAerea
     public const DIVISOR_IATA = 6000;
 
     /**
-     * Reglas para validar los bultos que manda el wizard. Son obligatorios
-     * cuando el modo es Aéreo: sin ellos Operaciones no puede pedir tarifa.
+     * Reglas para validar la carga que manda el wizard. En Aéreo es
+     * obligatoria (sin ella Operaciones no puede pedir tarifa), ya sea bulto
+     * por bulto o solo con los totales de peso y volumen.
      */
     public static function reglas(bool $obligatorios): array
     {
         return [
-            'bultos' => [$obligatorios ? 'required' : 'nullable', 'array', $obligatorios ? 'min:1' : 'min:0'],
+            'bultos' => [$obligatorios ? 'required_without:totales' : 'nullable', 'array', $obligatorios ? 'min:1' : 'min:0'],
+            ...CargaPorTotales::reglas(),
             'bultos.*.descripcion' => ['nullable', 'string', 'max:100'],
             'bultos.*.cantidad' => ['required', 'integer', 'min:1'],
             'bultos.*.largo' => ['required', 'numeric', 'gt:0'],
@@ -33,7 +35,7 @@ class CargaAerea
     public static function mensajes(): array
     {
         return [
-            'bultos.required' => 'Para Aéreo cargá los bultos (Largo x Ancho x Alto, cantidad y peso en báscula) — Operaciones los necesita para cotizar.',
+            'bultos.required_without' => 'Para Aéreo cargá los bultos (Largo x Ancho x Alto, cantidad y peso en báscula) o el peso y volumen totales — Operaciones los necesita para cotizar.',
             'bultos.min' => 'Para Aéreo cargá al menos un bulto.',
         ];
     }
@@ -68,19 +70,41 @@ class CargaAerea
             ];
         }
 
-        $pesoVolumetrico = $volumenCm3 / self::DIVISOR_IATA;
-
         return [
             'tipo' => 'aereo',
             'bultos' => $lineas,
-            'resumen' => [
-                'cantidad_bultos' => array_sum(array_column($lineas, 'cantidad')),
-                'peso_real_kg' => round($pesoReal, 2),
-                'volumen_total_cm3' => round($volumenCm3, 2),
-                'volumen_total_m3' => round($volumenCm3 / 1_000_000, 3),
-                'peso_volumetrico_kg' => round($pesoVolumetrico, 2),
-                'peso_tasable_kg' => round(max($pesoReal, $pesoVolumetrico), 2),
-            ],
+            'resumen' => self::resumen(array_sum(array_column($lineas, 'cantidad')), $pesoReal, $volumenCm3),
+        ];
+    }
+
+    /**
+     * Mismo resumen, pero cuando el Comercial solo tiene el peso real y el
+     * volumen totales (sin medidas por bulto): el volumen en m³ se pasa a
+     * cm³ y se aplica igual la fórmula IATA.
+     */
+    public static function calcularDesdeTotales(array $totales): array
+    {
+        $cantidad = filled($totales['cantidad_bultos'] ?? null) ? (int) $totales['cantidad_bultos'] : null;
+
+        return [
+            'tipo' => 'aereo',
+            'por_totales' => true,
+            'bultos' => [],
+            'resumen' => self::resumen($cantidad, (float) $totales['peso_real_kg'], (float) $totales['volumen_m3'] * 1_000_000),
+        ];
+    }
+
+    private static function resumen(?int $cantidadBultos, float $pesoReal, float $volumenCm3): array
+    {
+        $pesoVolumetrico = $volumenCm3 / self::DIVISOR_IATA;
+
+        return [
+            'cantidad_bultos' => $cantidadBultos,
+            'peso_real_kg' => round($pesoReal, 2),
+            'volumen_total_cm3' => round($volumenCm3, 2),
+            'volumen_total_m3' => round($volumenCm3 / 1_000_000, 3),
+            'peso_volumetrico_kg' => round($pesoVolumetrico, 2),
+            'peso_tasable_kg' => round(max($pesoReal, $pesoVolumetrico), 2),
         ];
     }
 }

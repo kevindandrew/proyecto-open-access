@@ -19,7 +19,8 @@ class CargaMaritimaLcl
     public static function reglas(bool $obligatorios): array
     {
         return [
-            'bultos' => [$obligatorios ? 'required' : 'nullable', 'array', $obligatorios ? 'min:1' : 'min:0'],
+            'bultos' => [$obligatorios ? 'required_without:totales' : 'nullable', 'array', $obligatorios ? 'min:1' : 'min:0'],
+            ...CargaPorTotales::reglas(),
             'bultos.*.descripcion' => ['nullable', 'string', 'max:100'],
             'bultos.*.cantidad' => ['required', 'integer', 'min:1'],
             'bultos.*.largo' => ['required', 'numeric', 'gt:0'],
@@ -34,7 +35,7 @@ class CargaMaritimaLcl
     public static function mensajes(): array
     {
         return [
-            'bultos.required' => 'Para LCL cargá los bultos (Largo x Ancho x Alto en metros, cantidad y peso) — Operaciones los necesita para cotizar.',
+            'bultos.required_without' => 'Para LCL cargá los bultos (Largo x Ancho x Alto en metros, cantidad y peso) o el peso y volumen totales — Operaciones los necesita para cotizar.',
             'bultos.min' => 'Para LCL cargá al menos un bulto.',
         ];
     }
@@ -68,21 +69,42 @@ class CargaMaritimaLcl
             ];
         }
 
+        return [
+            'tipo' => 'lcl',
+            'bultos' => $lineas,
+            'resumen' => self::resumen(array_sum(array_column($lineas, 'cantidad')), $pesoReal, $volumenM3),
+        ];
+    }
+
+    /**
+     * Mismo resumen, pero cuando el Comercial solo tiene el peso y el volumen
+     * totales de la carga (sin medidas por bulto).
+     */
+    public static function calcularDesdeTotales(array $totales): array
+    {
+        $cantidad = filled($totales['cantidad_bultos'] ?? null) ? (int) $totales['cantidad_bultos'] : null;
+
+        return [
+            'tipo' => 'lcl',
+            'por_totales' => true,
+            'bultos' => [],
+            'resumen' => self::resumen($cantidad, (float) $totales['peso_real_kg'], (float) $totales['volumen_m3']),
+        ];
+    }
+
+    private static function resumen(?int $cantidadBultos, float $pesoReal, float $volumenM3): array
+    {
         $toneladas = $pesoReal / 1000;
         $mayor = max($volumenM3, $toneladas);
 
         return [
-            'tipo' => 'lcl',
-            'bultos' => $lineas,
-            'resumen' => [
-                'cantidad_bultos' => array_sum(array_column($lineas, 'cantidad')),
-                'peso_real_kg' => round($pesoReal, 2),
-                'toneladas' => round($toneladas, 3),
-                'volumen_total_m3' => round($volumenM3, 3),
-                // Lo que se cobra: el mayor entre CBM y Ton, mínimo 1.
-                'carga_a_cobrar' => round($mayor > 0 ? max($mayor, self::MINIMO_COBRO) : 0, 3),
-                'cobra_por' => $volumenM3 >= $toneladas ? 'CBM' : 'Ton',
-            ],
+            'cantidad_bultos' => $cantidadBultos,
+            'peso_real_kg' => round($pesoReal, 2),
+            'toneladas' => round($toneladas, 3),
+            'volumen_total_m3' => round($volumenM3, 3),
+            // Lo que se cobra: el mayor entre CBM y Ton, mínimo 1.
+            'carga_a_cobrar' => round($mayor > 0 ? max($mayor, self::MINIMO_COBRO) : 0, 3),
+            'cobra_por' => $volumenM3 >= $toneladas ? 'CBM' : 'Ton',
         ];
     }
 }

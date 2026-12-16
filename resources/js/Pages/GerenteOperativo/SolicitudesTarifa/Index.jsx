@@ -24,6 +24,12 @@ function DetalleCarga({ detalle }) {
                 </p>
             )}
 
+            {bultos.length === 0 ? (
+                <p className="rounded-md bg-white px-3 py-2 text-xs text-[#A9ABAE]">
+                    El Comercial informó solo el peso y el volumen totales de la carga (sin
+                    medidas por bulto).
+                </p>
+            ) : (
             <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
                 <table className="min-w-full divide-y divide-gray-200 text-xs">
                     <thead className="bg-gray-50">
@@ -63,12 +69,13 @@ function DetalleCarga({ detalle }) {
                     </tbody>
                 </table>
             </div>
+            )}
 
             {esLcl ? (
                 <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
                     <div>
                         <p className="text-xs text-[#A9ABAE]">Bultos</p>
-                        <p className="font-semibold text-[#042753]">{resumen.cantidad_bultos}</p>
+                        <p className="font-semibold text-[#042753]">{resumen.cantidad_bultos ?? '—'}</p>
                     </div>
                     <div>
                         <p className="text-xs text-[#A9ABAE]">Peso Bruto</p>
@@ -93,7 +100,7 @@ function DetalleCarga({ detalle }) {
             <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
                 <div>
                     <p className="text-xs text-[#A9ABAE]">Bultos</p>
-                    <p className="font-semibold text-[#042753]">{resumen.cantidad_bultos}</p>
+                    <p className="font-semibold text-[#042753]">{resumen.cantidad_bultos ?? '—'}</p>
                 </div>
                 <div>
                     <p className="text-xs text-[#A9ABAE]">Peso Real (báscula)</p>

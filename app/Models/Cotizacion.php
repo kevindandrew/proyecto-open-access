@@ -25,6 +25,7 @@ class Cotizacion extends Model
         'id_naviera_aerolinea',
         'tipo_servicio',
         'incoterm',
+        'direccion_proveedor',
         'id_pol',
         'id_pod',
         'fecha_emision',

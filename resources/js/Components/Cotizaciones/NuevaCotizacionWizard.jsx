@@ -56,6 +56,10 @@ function calcularPesoTasable(bultos) {
         pesoRealTotal += parseFloat(bulto.peso_real_kg) || 0;
     });
 
+    return resumenAereo(pesoRealTotal, volumenTotalCm3);
+}
+
+function resumenAereo(pesoRealTotal, volumenTotalCm3) {
     const pesoVolumetrico = volumenTotalCm3 / 6000;
     const volumenTotalM3 = volumenTotalCm3 / 1_000_000;
     const pesoTasable = Math.max(pesoRealTotal, pesoVolumetrico);
@@ -111,6 +115,10 @@ function calcularCargaVolumetricaMaritima(bultos) {
         pesoRealTotal += parseFloat(bulto.peso_real_kg) || 0;
     });
 
+    return resumenLcl(pesoRealTotal, volumenTotalM3);
+}
+
+function resumenLcl(pesoRealTotal, volumenTotalM3) {
     const toneladas = pesoRealTotal / 1000;
     const mayor = Math.max(volumenTotalM3, toneladas);
     const cargaVolumetrica = mayor > 0 ? Math.max(mayor, 1) : 0;
@@ -121,6 +129,31 @@ function calcularCargaVolumetricaMaritima(bultos) {
         toneladas: Math.round(toneladas * 1000) / 1000,
         cargaVolumetrica: Math.round(cargaVolumetrica * 1000) / 1000,
     };
+}
+
+// Alternativa a los bultos en Aéreo / LCL: el Comercial puede cargar solo el
+// peso real total (kg) y el volumen total (cbm) de la carga. Con eso se aplica
+// la misma regla (IATA o Ton/CBM) que con las medidas bulto por bulto.
+function totalesCompletos(data) {
+    return parseFloat(data.total_peso_real_kg) > 0 && parseFloat(data.total_volumen_cbm) > 0;
+}
+
+function calcularDesdeTotales(data, esAereo) {
+    const pesoReal = parseFloat(data.total_peso_real_kg) || 0;
+    const volumenM3 = parseFloat(data.total_volumen_cbm) || 0;
+
+    return esAereo ? resumenAereo(pesoReal, volumenM3 * 1_000_000) : resumenLcl(pesoReal, volumenM3);
+}
+
+function usaCargaDetallada(data) {
+    return (
+        data.modo_transporte === 'Aereo' ||
+        (data.modo_transporte === 'Maritimo' && data.tipo_servicio === 'LCL')
+    );
+}
+
+function cargaCompleta(data) {
+    return data.modo_carga === 'totales' ? totalesCompletos(data) : bultosCompletos(data.bultos);
 }
 
 const inputClass =
@@ -385,7 +418,13 @@ function PasoRuta({
                     className={inputClass}
                     value={data.incoterm}
                     onChange={(e) => {
-                        setData({ ...data, incoterm: e.target.value });
+                        setData({
+                            ...data,
+                            incoterm: e.target.value,
+                            // La dirección del proveedor solo aplica a EXW.
+                            direccion_proveedor:
+                                e.target.value === 'EXW' ? data.direccion_proveedor : '',
+                        });
                         clearErrors('incoterm');
                     }}
                 >
@@ -399,6 +438,24 @@ function PasoRuta({
                 <AyudaTermino info={INCOTERMS_INFO[data.incoterm]} />
                 <CampoError mensaje={errors.incoterm} />
             </div>
+
+            {data.incoterm === 'EXW' && (
+                <div>
+                    <label className={labelClass}>Dirección del proveedor</label>
+                    <textarea
+                        rows={2}
+                        maxLength={500}
+                        className={inputClass}
+                        placeholder="Dirección donde se recoge la carga (fábrica / almacén del proveedor)"
+                        value={data.direccion_proveedor}
+                        onChange={(e) => {
+                            setData({ ...data, direccion_proveedor: e.target.value });
+                            clearErrors('direccion_proveedor');
+                        }}
+                    />
+                    <CampoError mensaje={errors.direccion_proveedor} />
+                </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -474,11 +531,19 @@ function BotonSolicitarTarifa({ data, rutaSolicitarTarifa }) {
                 tipo_servicio: data.tipo_servicio || undefined,
                 id_pol: data.id_pol || undefined,
                 id_pod: data.id_pod || undefined,
-                // Aéreo / LCL: Operaciones necesita los bultos para pedir la tarifa afuera.
-                ...(data.modo_transporte === 'Aereo' ||
-                (data.modo_transporte === 'Maritimo' && data.tipo_servicio === 'LCL')
+                // Aéreo / LCL: Operaciones necesita la carga (bultos o totales)
+                // para pedir la tarifa afuera.
+                ...(usaCargaDetallada(data)
                     ? {
-                          bultos: (data.bultos ?? []).map(({ id, ...bulto }) => bulto),
+                          ...(data.modo_carga === 'totales'
+                              ? {
+                                    totales: {
+                                        peso_real_kg: data.total_peso_real_kg,
+                                        volumen_m3: data.total_volumen_cbm,
+                                        cantidad_bultos: data.total_cantidad_bultos || null,
+                                    },
+                                }
+                              : { bultos: (data.bultos ?? []).map(({ id, ...bulto }) => bulto) }),
                           mercancia_peligrosa: Boolean(data.mercancia_peligrosa),
                       }
                     : {}),
@@ -539,7 +604,47 @@ function PasoCarga({
     const esAereo = data.modo_transporte === 'Aereo';
     const esMaritimoLCL = data.modo_transporte === 'Maritimo' && data.tipo_servicio === 'LCL';
     const usaBultos = esAereo || esMaritimoLCL;
+    const porTotales = usaBultos && data.modo_carga === 'totales';
     const hayTiposDisponibles = tiposContenedorDisponibles.length > 0;
+
+    // Lo que se muestra en el resumen y se pasa a Peso / Volumen: sale de los
+    // bultos o de los totales, según cómo eligió cargar la carga el Comercial.
+    const resumenCarga = porTotales
+        ? calcularDesdeTotales(data, esAereo)
+        : esAereo
+          ? calcularPesoTasable(data.bultos ?? [])
+          : calcularCargaVolumetricaMaritima(data.bultos ?? []);
+    const hayCargaIngresada = porTotales
+        ? Boolean(data.total_peso_real_kg || data.total_volumen_cbm)
+        : (data.bultos ?? []).length > 0;
+
+    const pesoYVolumen = (resumen) =>
+        esAereo
+            ? { peso_kg: resumen.pesoTasable || '', volumen_cbm: resumen.volumenTotalM3 || '' }
+            : { peso_kg: resumen.pesoRealTotal || '', volumen_cbm: resumen.cargaVolumetrica || '' };
+
+    const actualizarTotal = (campo, valor) => {
+        const nuevo = { ...data, [campo]: valor };
+        setData({ ...nuevo, ...pesoYVolumen(calcularDesdeTotales(nuevo, esAereo)) });
+        clearErrors('peso_kg');
+        clearErrors('volumen_cbm');
+    };
+
+    const cambiarModoCarga = (modo) => {
+        const nuevo = { ...data, modo_carga: modo };
+        const hayDatos =
+            modo === 'totales'
+                ? nuevo.total_peso_real_kg || nuevo.total_volumen_cbm
+                : (nuevo.bultos ?? []).length > 0;
+        setData({
+            ...nuevo,
+            ...(hayDatos
+                ? modo === 'totales'
+                    ? pesoYVolumen(calcularDesdeTotales(nuevo, esAereo))
+                    : recalcularBultos(nuevo.bultos)
+                : { peso_kg: '', volumen_cbm: '' }),
+        });
+    };
 
     const recalcularBultos = (bultos) => {
         if (esAereo) {
@@ -748,12 +853,101 @@ function PasoCarga({
                 <>
                     {usaBultos && (
                         <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
-                            <div className="mb-2 flex items-center justify-between">
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                 <label className={labelClass}>
                                     {esAereo
-                                        ? 'Bultos (para calcular el peso tasable)'
-                                        : 'Bultos (para calcular la carga volumétrica)'}
+                                        ? 'Carga (para calcular el peso tasable)'
+                                        : 'Carga (para calcular la carga volumétrica)'}
                                 </label>
+                                <div className="inline-flex rounded-md border border-gray-300 bg-white p-0.5 text-xs font-medium">
+                                    {[
+                                        { valor: 'bultos', etiqueta: 'Por bulto (medidas)' },
+                                        { valor: 'totales', etiqueta: 'Totales (peso y volumen)' },
+                                    ].map((opcion) => (
+                                        <button
+                                            key={opcion.valor}
+                                            type="button"
+                                            onClick={() => cambiarModoCarga(opcion.valor)}
+                                            className={`rounded px-3 py-1.5 ${
+                                                (data.modo_carga ?? 'bultos') === opcion.valor
+                                                    ? 'bg-[#042753] text-white'
+                                                    : 'text-[#042753] hover:bg-gray-50'
+                                            }`}
+                                        >
+                                            {opcion.etiqueta}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {porTotales ? (
+                                <>
+                                    {!totalesCompletos(data) && (
+                                        <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                                            {esAereo
+                                                ? 'Obligatorio para Aéreo: ingresá el peso real total (báscula) y el volumen total de la carga. Con eso sale el peso tasable y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'
+                                                : 'Obligatorio para LCL: ingresá el peso bruto total y el volumen total de la carga. Con eso sale la carga a cobrar (Ton/CBM) y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'}
+                                        </p>
+                                    )}
+                                    <p className="mb-2 text-xs text-[#A9ABAE]">
+                                        {esAereo
+                                            ? 'Si no tenés las medidas de cada bulto, ingresá el peso real y el volumen totales. El sistema pasa el volumen a peso volumétrico (1 cbm = 166,67 kg, fórmula IATA / 6000) y usa el mayor de los dos como peso tasable.'
+                                            : 'Si no tenés las medidas de cada bulto, ingresá el peso y el volumen totales. El sistema compara el volumen (CBM) contra el peso en toneladas y usa el mayor (regla Ton/CBM), con un mínimo de cobro de 1.'}
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <div>
+                                            <label className="text-xs text-[#A9ABAE]">
+                                                {esAereo ? 'Peso Real Total (kg)' : 'Peso Bruto Total (kg)'}
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                onKeyDown={bloquearNotacionCientifica}
+                                                className={inputClass}
+                                                value={data.total_peso_real_kg}
+                                                onChange={(e) =>
+                                                    actualizarTotal('total_peso_real_kg', e.target.value)
+                                                }
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-xs text-[#A9ABAE]">
+                                                Volumen Total (cbm)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="0.001"
+                                                onKeyDown={bloquearNotacionCientifica}
+                                                className={inputClass}
+                                                value={data.total_volumen_cbm}
+                                                onChange={(e) =>
+                                                    actualizarTotal('total_volumen_cbm', e.target.value)
+                                                }
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-xs text-[#A9ABAE]">
+                                                Cantidad de bultos (opcional)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                onKeyDown={bloquearNotacionCientifica}
+                                                className={inputClass}
+                                                value={data.total_cantidad_bultos}
+                                                onChange={(e) =>
+                                                    setData({ ...data, total_cantidad_bultos: e.target.value })
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                </>
+                            ) : (
+                            <>
+                            <div className="mb-2 flex justify-end">
                                 <button
                                     type="button"
                                     onClick={agregarBulto}
@@ -765,8 +959,8 @@ function PasoCarga({
                             {usaBultos && !bultosCompletos(data.bultos) && (
                                 <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
                                     {esAereo
-                                        ? 'Obligatorio para Aéreo: cargá cada bulto con Largo x Ancho x Alto (cm), cantidad y peso en báscula. Con eso sale el peso cargable y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'
-                                        : 'Obligatorio para LCL: cargá cada bulto con Largo x Ancho x Alto (metros, por las partes más externas e incluyendo el pallet), cantidad y peso bruto. Con eso sale la carga a cobrar (Ton/CBM) y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'}
+                                        ? 'Obligatorio para Aéreo: cargá cada bulto con Largo x Ancho x Alto (cm), cantidad y peso en báscula — o elegí "Totales" si solo tenés el peso y volumen finales. Con eso sale el peso cargable y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'
+                                        : 'Obligatorio para LCL: cargá cada bulto con Largo x Ancho x Alto (metros, por las partes más externas e incluyendo el pallet), cantidad y peso bruto — o elegí "Totales" si solo tenés el peso y volumen finales. Con eso sale la carga a cobrar (Ton/CBM) y es lo que recibe Operaciones si tiene que pedir la tarifa afuera.'}
                                 </p>
                             )}
                             {esAereo ? (
@@ -951,10 +1145,13 @@ function PasoCarga({
                                 </div>
                             )}
 
-                            {(data.bultos ?? []).length > 0 &&
+                            </>
+                            )}
+
+                            {hayCargaIngresada &&
                                 esAereo &&
                                 (() => {
-                                    const resumen = calcularPesoTasable(data.bultos);
+                                    const resumen = resumenCarga;
                                     return (
                                         <div className="mt-3 grid grid-cols-2 gap-3 rounded-md bg-white p-3 text-sm sm:grid-cols-4">
                                             <div>
@@ -994,10 +1191,10 @@ function PasoCarga({
                                     );
                                 })()}
 
-                            {(data.bultos ?? []).length > 0 &&
+                            {hayCargaIngresada &&
                                 esMaritimoLCL &&
                                 (() => {
-                                    const resumen = calcularCargaVolumetricaMaritima(data.bultos);
+                                    const resumen = resumenCarga;
                                     return (
                                         <div className="mt-3 grid grid-cols-2 gap-3 rounded-md bg-white p-3 text-sm sm:grid-cols-4">
                                             <div>
@@ -1055,9 +1252,9 @@ function PasoCarga({
                                     clearErrors('peso_kg');
                                 }}
                             />
-                            {usaBultos && (data.bultos ?? []).length > 0 && (
+                            {usaBultos && hayCargaIngresada && (
                                 <p className="mt-1 text-xs text-[#A9ABAE]">
-                                    Calculado a partir de los bultos — se puede ajustar a mano.
+                                    {porTotales ? 'Calculado a partir de los totales' : 'Calculado a partir de los bultos'} — se puede ajustar a mano.
                                 </p>
                             )}
                             <CampoError mensaje={errors.peso_kg} />
@@ -1078,9 +1275,9 @@ function PasoCarga({
                                     clearErrors('volumen_cbm');
                                 }}
                             />
-                            {esMaritimoLCL && (data.bultos ?? []).length > 0 && (
+                            {esMaritimoLCL && hayCargaIngresada && (
                                 <p className="mt-1 text-xs text-[#A9ABAE]">
-                                    Calculado a partir de los bultos — se puede ajustar a mano.
+                                    {porTotales ? 'Calculado a partir de los totales' : 'Calculado a partir de los bultos'} — se puede ajustar a mano.
                                 </p>
                             )}
                             <CampoError mensaje={errors.volumen_cbm} />
@@ -2120,10 +2317,17 @@ export default function NuevaCotizacionWizard({
         id_naviera_aerolinea: '',
         tipo_servicio: '',
         incoterm: '',
+        direccion_proveedor: '',
         id_pol: origen?.id_pol ?? '',
         id_pod: '',
         contenedores: [],
+        // Aéreo / LCL: 'bultos' (medidas bulto por bulto) o 'totales' (solo peso
+        // real y volumen totales de la carga).
+        modo_carga: 'bultos',
         bultos: [],
+        total_peso_real_kg: '',
+        total_volumen_cbm: '',
+        total_cantidad_bultos: '',
         peso_kg: '',
         volumen_cbm: '',
         mercancia_peligrosa: false,
@@ -2238,6 +2442,7 @@ export default function NuevaCotizacionWizard({
                     'tipo_embarque',
                     'tipo_servicio',
                     'incoterm',
+                    'direccion_proveedor',
                     'id_pol',
                     'id_pod',
                 ].includes(clave);
@@ -2276,11 +2481,7 @@ export default function NuevaCotizacionWizard({
         if (paso === 1) return Boolean(data.id_cliente);
         if (paso === 2) return Boolean(data.modo_transporte) && Boolean(data.tipo_embarque);
         if (paso === 3) {
-            if (
-                data.modo_transporte === 'Aereo' ||
-                (data.modo_transporte === 'Maritimo' && data.tipo_servicio === 'LCL')
-            )
-                return bultosCompletos(data.bultos);
+            if (usaCargaDetallada(data)) return cargaCompleta(data);
             return data.tipo_servicio === 'FCL' ? data.contenedores.length > 0 : true;
         }
 

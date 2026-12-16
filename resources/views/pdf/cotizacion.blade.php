@@ -69,6 +69,12 @@
             <td class="etiqueta">Días de Tránsito</td>
             <td class="valor">{{ $cotizacion['dias_transito'] ?? '—' }}</td>
         </tr>
+        @if (($cotizacion['incoterm'] ?? null) === 'EXW' && filled($cotizacion['direccion_proveedor'] ?? null))
+            <tr>
+                <td class="etiqueta">Dirección del Proveedor</td>
+                <td class="valor" colspan="3">{{ $cotizacion['direccion_proveedor'] }}</td>
+            </tr>
+        @endif
         <tr>
             <td class="etiqueta">POL</td>
             <td class="valor">{{ $cotizacion['pol'] ?? '—' }}</td>

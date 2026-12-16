@@ -7,24 +7,31 @@ use App\Models\SolicitudTarifa;
 class SolicitudTarifaRegistrador
 {
     /**
-     * Reglas y mensajes de los bultos según el modo: obligatorios en Aéreo
-     * y en Marítimo LCL, porque Operaciones los necesita para pedir la
-     * tarifa afuera. Para el resto no se piden.
+     * Reglas y mensajes de la carga según el modo: obligatoria en Aéreo y en
+     * Marítimo LCL (bulto por bulto o con los totales de peso y volumen),
+     * porque Operaciones la necesita para pedir la tarifa afuera. Para el
+     * resto no se pide.
      */
     public static function reglasCarga(?string $modo, ?string $servicio): array
     {
         return match (true) {
-            $modo === 'Aereo' => [CargaAerea::reglas(true), CargaAerea::mensajes()],
-            $modo === 'Maritimo' && $servicio === 'LCL' => [CargaMaritimaLcl::reglas(true), CargaMaritimaLcl::mensajes()],
+            $modo === 'Aereo' => [CargaAerea::reglas(true), [...CargaAerea::mensajes(), ...CargaPorTotales::mensajes()]],
+            $modo === 'Maritimo' && $servicio === 'LCL' => [CargaMaritimaLcl::reglas(true), [...CargaMaritimaLcl::mensajes(), ...CargaPorTotales::mensajes()]],
             default => [[], []],
         };
     }
 
     public static function detalleCarga(array $data): ?array
     {
+        $esAereo = $data['modo_transporte'] === 'Aereo';
+        $esLcl = $data['modo_transporte'] === 'Maritimo' && ($data['tipo_servicio'] ?? null) === 'LCL';
+        $porTotales = empty($data['bultos']) && ! empty($data['totales']);
+
         $calculado = match (true) {
-            $data['modo_transporte'] === 'Aereo' => CargaAerea::calcular($data['bultos']),
-            $data['modo_transporte'] === 'Maritimo' && ($data['tipo_servicio'] ?? null) === 'LCL' => CargaMaritimaLcl::calcular($data['bultos']),
+            $esAereo && $porTotales => CargaAerea::calcularDesdeTotales($data['totales']),
+            $esAereo => CargaAerea::calcular($data['bultos']),
+            $esLcl && $porTotales => CargaMaritimaLcl::calcularDesdeTotales($data['totales']),
+            $esLcl => CargaMaritimaLcl::calcular($data['bultos']),
             default => null,
         };
 

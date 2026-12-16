@@ -115,6 +115,7 @@ class CotizacionController extends Controller
                 Rule::in(['FCL', 'LCL']),
             ],
             'incoterm' => ['nullable', 'string', 'max:10'],
+            'direccion_proveedor' => ['nullable', 'string', 'max:500'],
             'id_pol' => ['nullable', 'string', 'exists:puertos_aeropuertos,codigo'],
             'id_pod' => ['nullable', 'string', 'exists:puertos_aeropuertos,codigo'],
             'peso_kg' => ['nullable', 'numeric'],
@@ -183,6 +184,7 @@ class CotizacionController extends Controller
                 'id_naviera_aerolinea' => $data['id_naviera_aerolinea'] ?? null,
                 'tipo_servicio' => in_array($data['modo_transporte'], ['Maritimo', 'Terrestre'], true) ? ($data['tipo_servicio'] ?? null) : null,
                 'incoterm' => $data['incoterm'] ?? null,
+                'direccion_proveedor' => ($data['incoterm'] ?? null) === 'EXW' ? ($data['direccion_proveedor'] ?? null) : null,
                 'id_pol' => $data['id_pol'] ?? null,
                 'id_pod' => $data['id_pod'] ?? null,
                 'fecha_validez' => $data['fecha_validez'],
@@ -275,6 +277,7 @@ class CotizacionController extends Controller
                 'naviera_aerolinea' => $cotizacion->navieraAerolinea?->nombre,
                 'tipo_servicio' => $cotizacion->tipo_servicio,
                 'incoterm' => $cotizacion->incoterm,
+                'direccion_proveedor' => $cotizacion->direccion_proveedor,
                 'pol' => $cotizacion->pol?->nombre,
                 'pod' => $cotizacion->pod?->nombre,
                 'fecha_emision' => $cotizacion->fecha_emision->toDateString(),
@@ -317,6 +320,7 @@ class CotizacionController extends Controller
                 'id_cotizacion' => $cotizacion->id_cotizacion,
                 'numero_referencia' => $cotizacion->numero_referencia,
                 'incoterm' => $cotizacion->incoterm,
+                'direccion_proveedor' => $cotizacion->direccion_proveedor,
                 'mercancia_peligrosa' => $cotizacion->mercancia_peligrosa,
                 'dias_transito' => $cotizacion->dias_transito,
             ],
@@ -337,6 +341,7 @@ class CotizacionController extends Controller
 
         $data = $request->validate([
             'incoterm' => ['nullable', 'string', 'max:10'],
+            'direccion_proveedor' => ['nullable', 'string', 'max:500'],
             'mercancia_peligrosa' => ['boolean'],
             'dias_transito' => ['nullable', 'integer'],
             'lineas_flete' => ['array'],
@@ -349,6 +354,7 @@ class CotizacionController extends Controller
 
         $cotizacion->update([
             'incoterm' => $data['incoterm'] ?? null,
+            'direccion_proveedor' => ($data['incoterm'] ?? null) === 'EXW' ? ($data['direccion_proveedor'] ?? null) : null,
             'mercancia_peligrosa' => $data['mercancia_peligrosa'] ?? false,
             'dias_transito' => $data['dias_transito'] ?? null,
         ]);
@@ -380,6 +386,7 @@ class CotizacionController extends Controller
                 'modo_transporte' => $cotizacion->modo_transporte,
                 'tipo_servicio' => $cotizacion->tipo_servicio,
                 'incoterm' => $cotizacion->incoterm,
+                'direccion_proveedor' => $cotizacion->direccion_proveedor,
                 'pol' => $cotizacion->pol?->nombre,
                 'pod' => $cotizacion->pod?->nombre,
                 'fecha_emision' => $cotizacion->fecha_emision->toDateString(),

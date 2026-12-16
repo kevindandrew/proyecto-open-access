@@ -50,6 +50,12 @@ class HouseBlFormatoPreimpreso
 
     public static function pdf(HouseBl $house, string $tipo): \Barryvdh\DomPDF\PDF
     {
+        // En Aéreo el house no es un Bill of Lading sino una guía aérea
+        // (HAWB), con su propio formulario IATA.
+        if ($house->embarque?->modo_transporte === 'Aereo') {
+            return HouseAwbFormatoPreimpreso::pdf($house, $tipo);
+        }
+
         return Pdf::loadView('pdf.house_bl_preimpreso', [
             'hbl' => self::para(HouseBlPdfDatos::para($house), $tipo),
         ])->setOption('isFontSubsettingEnabled', true);
@@ -188,12 +194,12 @@ class HouseBlFormatoPreimpreso
         return array_slice($renglones, 0, $maximo);
     }
 
-    private static function mayus(?string $texto): ?string
+    public static function mayus(?string $texto): ?string
     {
         return filled($texto) ? mb_strtoupper(trim($texto)) : null;
     }
 
-    private static function numero(mixed $valor): string
+    public static function numero(mixed $valor): string
     {
         return is_numeric($valor) ? number_format((float) $valor, 2, ',', '.') : '';
     }
@@ -202,7 +208,7 @@ class HouseBlFormatoPreimpreso
      * El monto del flete es texto libre: si es un número se escribe como en
      * el pre-impreso ("7.432,00"); si no (ej. "AS AGREED"), tal cual.
      */
-    private static function monto(?string $valor): string
+    public static function monto(?string $valor): string
     {
         if (blank($valor)) {
             return 'AS AGREED';

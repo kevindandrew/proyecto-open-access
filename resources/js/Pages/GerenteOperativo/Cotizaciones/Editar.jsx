@@ -17,6 +17,7 @@ function CampoError({ mensaje }) {
 export default function Editar({ cotizacion, lineasFlete }) {
     const { data, setData, put, processing, errors } = useForm({
         incoterm: cotizacion.incoterm ?? '',
+        direccion_proveedor: cotizacion.direccion_proveedor ?? '',
         mercancia_peligrosa: cotizacion.mercancia_peligrosa ?? false,
         dias_transito: cotizacion.dias_transito ?? '',
         lineas_flete: lineasFlete.map((linea) => ({
@@ -71,6 +72,21 @@ export default function Editar({ cotizacion, lineasFlete }) {
                     <AyudaTermino info={INCOTERMS_INFO[data.incoterm]} />
                     <CampoError mensaje={errors.incoterm} />
                 </div>
+
+                {data.incoterm === 'EXW' && (
+                    <div>
+                        <label className={labelClass}>Dirección del proveedor</label>
+                        <textarea
+                            rows={2}
+                            maxLength={500}
+                            className={inputClass}
+                            placeholder="Dirección donde se recoge la carga (fábrica / almacén del proveedor)"
+                            value={data.direccion_proveedor}
+                            onChange={(e) => setData('direccion_proveedor', e.target.value)}
+                        />
+                        <CampoError mensaje={errors.direccion_proveedor} />
+                    </div>
+                )}
 
                 <div>
                     <label className={labelClass}>Días de Tránsito</label>

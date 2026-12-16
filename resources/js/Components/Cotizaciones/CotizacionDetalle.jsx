@@ -135,6 +135,12 @@ export default function CotizacionDetalle({
                         value={cotizacion.incoterm}
                         info={INCOTERMS_INFO[cotizacion.incoterm]}
                     />
+                    {cotizacion.incoterm === 'EXW' && (
+                        <Campo
+                            label="Dirección del Proveedor"
+                            value={cotizacion.direccion_proveedor}
+                        />
+                    )}
                     <Campo label="POL" value={cotizacion.pol} />
                     <Campo label="POD" value={cotizacion.pod} />
                     <Campo label="Agente de Origen" value={cotizacion.agente_origen} />
