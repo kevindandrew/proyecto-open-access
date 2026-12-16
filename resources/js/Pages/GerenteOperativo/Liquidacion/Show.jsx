@@ -2,10 +2,9 @@ import SeccionCard, { EstadoVacio } from '@/Components/Embarques/SeccionCard';
 import { IconoCostos } from '@/Components/Embarques/SeccionIcons';
 import GerenteOperativoLayout from '@/Layouts/GerenteOperativoLayout';
 import { MONEDAS } from '@/constants/monedas';
+import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { Head, router, useForm } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
-
-const CONCEPTOS = ['Arancel', 'Impuesto', 'Tasa', 'Otro'];
 
 const inputClass =
     'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#71BFA6] focus:ring-[#71BFA6]';
@@ -15,9 +14,10 @@ function claveLinea(tipoOrigen, idOrigen) {
     return `${tipoOrigen}-${idOrigen}`;
 }
 
-function PanelGastos({ embarque, gastos, totalesPorMoneda, cerrada }) {
+// Los conceptos salen de Configuración > Costos Extra (solo los activos).
+function PanelGastos({ embarque, gastos, totalesPorMoneda, cerrada, conceptosGasto = [] }) {
     const { data, setData, post, processing, errors, reset } = useForm({
-        concepto: 'Arancel',
+        concepto: conceptosGasto[0] ?? '',
         monto: '',
         moneda: 'USD',
     });
@@ -115,13 +115,21 @@ function PanelGastos({ embarque, gastos, totalesPorMoneda, cerrada }) {
                                 value={data.concepto}
                                 onChange={(e) => setData('concepto', e.target.value)}
                             >
-                                {CONCEPTOS.map((concepto) => (
+                                {conceptosGasto.length === 0 && (
+                                    <option value="">Sin costos extra activos</option>
+                                )}
+                                {conceptosGasto.map((concepto) => (
                                     <option key={concepto} value={concepto}>
                                         {concepto}
                                     </option>
                                 ))}
                             </select>
                             {errors.concepto && <p className="mt-1 text-xs text-red-600">{errors.concepto}</p>}
+                            {conceptosGasto.length === 0 && (
+                                <p className="mt-1 text-xs text-amber-700">
+                                    Cargá los conceptos en Configuración &gt; Costos Extra.
+                                </p>
+                            )}
                         </div>
 
                         <div>
@@ -166,7 +174,80 @@ function PanelGastos({ embarque, gastos, totalesPorMoneda, cerrada }) {
     );
 }
 
-function ListaDocumentos({ titulo, documentos, columnaContraparte, vacio, onAbrirPdf }) {
+function AnularDocumentoModal({ documento, onClose }) {
+    const { data, setData, patch, processing, errors, reset, clearErrors } = useForm({
+        motivo_anulacion: '',
+    });
+
+    const cerrar = () => {
+        reset();
+        clearErrors();
+        onClose();
+    };
+
+    const submit = (e) => {
+        e.preventDefault();
+        patch(route('gerente-operativo.documentos-liquidacion.anular', documento.id_documento), {
+            preserveScroll: true,
+            onSuccess: cerrar,
+        });
+    };
+
+    return (
+        <Dialog open={Boolean(documento)} onClose={cerrar} className="relative z-50">
+            <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
+
+            <div className="fixed inset-0 flex w-screen items-center justify-center p-4">
+                <DialogPanel className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+                    <DialogTitle className="text-lg font-semibold text-[#042753]">
+                        Anular {documento?.etiqueta} {documento?.numero}
+                    </DialogTitle>
+                    <p className="mt-1 text-sm text-[#A9ABAE]">
+                        El documento queda registrado como ANULADO (su número no se vuelve a
+                        usar), deja de sumar en el Resultado de Operación y sus líneas se pueden
+                        volver a cobrar en otro documento. No se puede deshacer.
+                    </p>
+
+                    <form onSubmit={submit} className="mt-4 space-y-3">
+                        <div>
+                            <label className={labelClass}>Motivo de la anulación</label>
+                            <textarea
+                                rows={3}
+                                maxLength={500}
+                                placeholder="Ej. Se emitió con el monto equivocado, se reemplaza por otra nota."
+                                className={inputClass}
+                                value={data.motivo_anulacion}
+                                onChange={(e) => setData('motivo_anulacion', e.target.value)}
+                            />
+                            {errors.motivo_anulacion && (
+                                <p className="mt-1 text-sm text-red-600">{errors.motivo_anulacion}</p>
+                            )}
+                        </div>
+
+                        <div className="flex justify-end gap-3 pt-2">
+                            <button
+                                type="button"
+                                onClick={cerrar}
+                                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-[#042753] hover:bg-gray-50"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={processing || !data.motivo_anulacion.trim()}
+                                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                            >
+                                Anular documento
+                            </button>
+                        </div>
+                    </form>
+                </DialogPanel>
+            </div>
+        </Dialog>
+    );
+}
+
+function ListaDocumentos({ titulo, documentos, columnaContraparte, vacio, onAbrirPdf, onAnular }) {
     return (
         <div>
             <h3 className="mb-2 text-sm font-semibold text-[#042753]">{titulo}</h3>
@@ -203,11 +284,25 @@ function ListaDocumentos({ titulo, documentos, columnaContraparte, vacio, onAbri
                                             Anulada por {documento.anulada_por}
                                         </span>
                                     )}
+                                    {documento.anulado_en && (
+                                        <span className="mt-0.5 block text-xs text-red-700">
+                                            <span className="inline-block rounded bg-red-100 px-1.5 py-0.5 font-semibold">
+                                                ANULADO
+                                            </span>{' '}
+                                            {documento.anulado_en}
+                                            {documento.anulado_por && ` · ${documento.anulado_por}`}
+                                            {documento.motivo_anulacion && (
+                                                <span className="block text-red-600/80">
+                                                    {documento.motivo_anulacion}
+                                                </span>
+                                            )}
+                                        </span>
+                                    )}
                                 </td>
                                 <td className="px-3 py-2">{documento.contraparte ?? '—'}</td>
                                 <td className="px-3 py-2">{documento.fecha}</td>
                                 <td
-                                    className={`px-3 py-2 text-right font-medium text-[#042753] ${documento.anulada_por ? 'line-through opacity-50' : ''}`}
+                                    className={`px-3 py-2 text-right font-medium text-[#042753] ${documento.anulada_por || documento.anulado_en ? 'line-through opacity-50' : ''}`}
                                 >
                                     {documento.monto} {documento.moneda}
                                     {documento.moneda_origen && (
@@ -226,6 +321,14 @@ function ListaDocumentos({ titulo, documentos, columnaContraparte, vacio, onAbri
                                         </button>
                                     ) : (
                                         <span className="text-xs text-[#A9ABAE]">Registrada</span>
+                                    )}
+                                    {onAnular && documento.puede_anular && (
+                                        <button
+                                            onClick={() => onAnular(documento)}
+                                            className="ml-3 text-sm font-medium text-red-600 hover:underline"
+                                        >
+                                            Anular
+                                        </button>
                                     )}
                                 </td>
                             </tr>
@@ -490,6 +593,8 @@ function PanelDocumentos({ embarque, costos, gastos, documentos, tiposDocumento,
     const abrirPdf = (documento) => {
         window.open(route('gerente-operativo.documentos-liquidacion.pdf', documento.id_documento), '_blank');
     };
+
+    const [documentoAAnular, setDocumentoAAnular] = useState(null);
 
     const documentosCobro = documentos.filter((d) => d.categoria === 'cobro');
     const documentosPago = documentos.filter((d) => d.categoria === 'pago');
@@ -1034,7 +1139,15 @@ function PanelDocumentos({ embarque, costos, gastos, documentos, tiposDocumento,
                 columnaContraparte="Cobrado a"
                 vacio="Sin documentos de cobro generados."
                 onAbrirPdf={abrirPdf}
+                onAnular={cerrada ? null : setDocumentoAAnular}
             />
+
+            {documentoAAnular && (
+                <AnularDocumentoModal
+                    documento={documentoAAnular}
+                    onClose={() => setDocumentoAAnular(null)}
+                />
+            )}
         </div>
     );
 }
@@ -1049,6 +1162,7 @@ export default function Show({
     alcancesCobro,
     proveedores,
     comision,
+    conceptosGasto,
 }) {
     const cerrada = Boolean(embarque.liquidacion_cerrada_en);
 
@@ -1111,6 +1225,7 @@ export default function Show({
                 gastos={gastos}
                 totalesPorMoneda={totalesPorMoneda}
                 cerrada={cerrada}
+                conceptosGasto={conceptosGasto}
             />
 
             <PanelDocumentos

@@ -156,7 +156,9 @@ class DocumentoLiquidacionController extends Controller
         };
 
         $lineasYaUsadas = DocumentoLiquidacionLinea::query()
+            // Un documento anulado libera sus líneas: se pueden volver a cobrar.
             ->whereHas('documento', fn ($query) => $query
+                ->vigentes()
                 ->where('id_embarque', $embarque->id_embarque)
                 ->whereIn('tipo', $tiposQueChocan)
                 ->when($idHbl, fn ($query) => $query->where(fn ($query) => $query
@@ -278,6 +280,41 @@ class DocumentoLiquidacionController extends Controller
      * Ajuste manual del % de comisión del comercial para este file (vacío =
      * el de la categoría del comercial).
      */
+    /**
+     * Anula un documento de cobro: queda registrado (con su número, que no se
+     * reutiliza) pero deja de contar — sus líneas se pueden volver a cobrar y
+     * no suma en el Resultado de Operación. No se puede con la liquidación
+     * cerrada, porque cambiaría un resultado ya emitido.
+     */
+    public function anular(Request $request, DocumentoLiquidacion $documento): RedirectResponse
+    {
+        $documento->loadMissing('embarque');
+
+        abort_if($documento->embarque->liquidacion_cerrada_en, 403, 'La liquidación de este embarque ya está cerrada.');
+        abort_unless(TiposDocumentoLiquidacion::esCobro($documento->tipo), 403, 'Solo se pueden anular documentos de cobro.');
+
+        if ($documento->estaAnulado()) {
+            throw ValidationException::withMessages(['motivo_anulacion' => "El documento {$documento->numero} ya está anulado."]);
+        }
+
+        $data = $request->validate([
+            'motivo_anulacion' => ['required', 'string', 'max:500'],
+        ], [
+            'motivo_anulacion.required' => 'Indicá el motivo de la anulación.',
+            'motivo_anulacion.max' => 'El motivo no puede tener más de 500 caracteres.',
+        ]);
+
+        $documento->update([
+            'anulado_en' => now(),
+            'motivo_anulacion' => $data['motivo_anulacion'],
+            'id_empleado_anulador' => Auth::user()?->empleado?->id_empleado,
+        ]);
+
+        return redirect()
+            ->route('gerente-operativo.embarques.gastos.index', $documento->id_embarque)
+            ->with('success', TiposDocumentoLiquidacion::etiqueta($documento->tipo)." {$documento->numero} anulado.");
+    }
+
     public function actualizarComision(Request $request, Embarque $embarque): RedirectResponse
     {
         abort_if($embarque->liquidacion_cerrada_en, 403, 'La liquidación de este embarque ya está cerrada.');

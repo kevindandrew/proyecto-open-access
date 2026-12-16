@@ -17,7 +17,7 @@ class DocumentoLiquidacionPdfDatos
             'embarque.houseBls',
             'embarque.contenedores',
             'houseBl.contenedores',
-            'cliente',
+            'cliente.ciudad',
             'proveedor',
             'lineas',
         ]);
@@ -34,6 +34,7 @@ class DocumentoLiquidacionPdfDatos
                 'etiqueta' => TiposDocumentoLiquidacion::etiqueta($tipo),
                 'categoria' => TiposDocumentoLiquidacion::categoria($tipo),
                 'llevaDisclaimer' => TiposDocumentoLiquidacion::llevaDisclaimerLegal($tipo),
+                'encabezadoCliente' => TiposDocumentoLiquidacion::encabezadoCliente($tipo),
                 'leyendaMoneda' => self::leyendaMoneda($tipo, $documento->moneda),
                 'numero' => $documento->numero,
                 'fecha' => $documento->fecha->toDateString(),
@@ -45,6 +46,9 @@ class DocumentoLiquidacionPdfDatos
                 'monto_bob' => $documento->moneda === 'BOB' ? (float) $documento->monto : 0,
                 'monto_en_letras' => MontoEnLetras::para((float) $documento->monto, $documento->moneda),
                 'observaciones' => $documento->observaciones,
+                'anulado' => $documento->estaAnulado(),
+                'anulado_en' => $documento->anulado_en?->format('d/m/Y H:i'),
+                'motivo_anulacion' => $documento->motivo_anulacion,
             ],
             'contraparte' => [
                 'nombre' => $documento->destinatario_nombre
@@ -52,6 +56,7 @@ class DocumentoLiquidacionPdfDatos
                     ?? $documento->proveedor?->nombre,
                 'nit' => $documento->destinatario_nit ?? $documento->cliente?->nit,
                 'direccion' => $documento->destinatario_direccion ?? $documento->cliente?->direccion,
+                'ciudad' => self::ciudadContraparte($documento),
             ],
             'embarque' => [
                 'numero_file' => $embarque->identificador,
@@ -86,6 +91,28 @@ class DocumentoLiquidacionPdfDatos
      * Punto 1 del bloque legal de las notas de cobro, según en qué moneda se
      * emitió la nota.
      */
+    /**
+     * Ciudad del destinatario: la del cliente cuando se le cobra al propio
+     * cliente, o la del proveedor/agente. Consignatarios y shipper no tienen
+     * ciudad cargada en el sistema, así que en esos casos va vacía.
+     */
+    private static function ciudadContraparte(DocumentoLiquidacion $documento): ?string
+    {
+        if ($documento->proveedor) {
+            return $documento->proveedor->ciudad ?: null;
+        }
+
+        $cliente = $documento->cliente;
+        $esElCliente = $cliente && (
+            blank($documento->destinatario_nombre)
+            || mb_strtolower(trim($documento->destinatario_nombre)) === mb_strtolower(trim($cliente->razon_social))
+        );
+
+        return $esElCliente
+            ? ($cliente->ciudad?->nombre_ciudad ?? $cliente->ciudad_personalizada)
+            : null;
+    }
+
     private static function leyendaMoneda(string $tipo, string $moneda): string
     {
         $etiqueta = TiposDocumentoLiquidacion::etiqueta($tipo);

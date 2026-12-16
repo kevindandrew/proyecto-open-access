@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\GerenteOperativo;
 
 use App\Http\Controllers\Controller;
+use App\Models\ConceptoCostoExtra;
 use App\Models\DocumentoLiquidacion;
 use App\Models\Embarque;
 use App\Models\EmbarqueCosto;
@@ -27,7 +28,7 @@ class GastoDestinoController extends Controller
             'comercial.categoriaComision',
             'gastosDestino' => fn ($query) => $query->orderByDesc('id_gasto'),
             'costos' => fn ($query) => $query->with('proveedor')->orderByDesc('id_costo'),
-            'documentosLiquidacion' => fn ($query) => $query->with(['cliente', 'proveedor', 'houseBl', 'lineas'])->orderByDesc('id_documento'),
+            'documentosLiquidacion' => fn ($query) => $query->with(['cliente', 'proveedor', 'houseBl', 'lineas', 'empleadoAnulador'])->orderByDesc('id_documento'),
         ]);
 
         $anuladas = ResultadoOperacionPdfDatos::provisionalesAnuladas($embarque->documentosLiquidacion);
@@ -83,6 +84,10 @@ class GastoDestinoController extends Controller
                 // Provisional reemplazada por una orden definitiva: N° de esa orden.
                 'anulada_por' => $anuladas[$documento->id_documento] ?? null,
                 'fecha' => $documento->fecha->toDateString(),
+                'anulado_en' => $documento->anulado_en?->format('Y-m-d H:i'),
+                'motivo_anulacion' => $documento->motivo_anulacion,
+                'anulado_por' => $documento->empleadoAnulador?->nombre_completo,
+                'puede_anular' => TiposDocumentoLiquidacion::esCobro($documento->tipo) && ! $documento->estaAnulado(),
             ]),
             'comision' => [
                 'comercial' => $embarque->comercial?->nombre_completo,
@@ -90,6 +95,7 @@ class GastoDestinoController extends Controller
                 'porcentaje_categoria' => $embarque->comercial?->categoriaComision?->porcentaje,
                 'porcentaje_manual' => $embarque->porcentaje_comision,
             ],
+            'conceptosGasto' => ConceptoCostoExtra::where('activo', true)->orderBy('nombre')->pluck('nombre'),
             'tiposDocumento' => TiposDocumentoLiquidacion::todos(),
             'alcancesCobro' => AlcancesCobro::para($embarque),
             'proveedores' => Proveedor::where('activo', true)->orderBy('nombre')->get(['id_proveedor', 'nombre']),
@@ -101,9 +107,16 @@ class GastoDestinoController extends Controller
         abort_if($embarque->liquidacion_cerrada_en, 403, 'La liquidación de este embarque ya está cerrada.');
 
         $data = $request->validate([
-            'concepto' => ['required', Rule::in(['Arancel', 'Impuesto', 'Tasa', 'Otro'])],
+            // El concepto se elige de los Costos Extra activos de Configuración.
+            'concepto' => [
+                'required', 'string', 'max:100',
+                Rule::exists('conceptos_costo_extra', 'nombre')->where('activo', true),
+            ],
             'monto' => ['required', 'numeric'],
             'moneda' => ['required', 'string', 'max:5'],
+        ], [
+            'concepto.required' => 'Elegí el concepto del gasto.',
+            'concepto.exists' => 'Ese concepto no está entre los Costos Extra activos de Configuración.',
         ]);
 
         $embarque->gastosDestino()->create($data);

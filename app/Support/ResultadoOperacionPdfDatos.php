@@ -27,7 +27,10 @@ class ResultadoOperacionPdfDatos
             'documentosLiquidacion' => fn ($query) => $query->with(['cliente', 'proveedor', 'lineas'])->orderBy('id_documento'),
         ]);
 
-        $documentos = $embarque->documentosLiquidacion;
+        // Los documentos anulados no cuentan para el resultado.
+        $documentos = $embarque->documentosLiquidacion
+            ->reject(fn (DocumentoLiquidacion $doc) => $doc->estaAnulado())
+            ->values();
 
         $ingresos = $documentos
             ->filter(fn (DocumentoLiquidacion $doc) => TiposDocumentoLiquidacion::esCobro($doc->tipo))
@@ -128,7 +131,8 @@ class ResultadoOperacionPdfDatos
     public static function provisionalesAnuladas(Collection $documentos): array
     {
         $definitivas = $documentos->filter(
-            fn (DocumentoLiquidacion $doc) => in_array($doc->tipo, ['orden_pago', 'orden_pago_cf'], true),
+            fn (DocumentoLiquidacion $doc) => ! $doc->estaAnulado()
+                && in_array($doc->tipo, ['orden_pago', 'orden_pago_cf'], true),
         );
 
         $anuladas = [];

@@ -197,6 +197,7 @@ Route::middleware(['auth', 'verified', 'role.empleado:Gerente Operativo'])
 
         Route::post('embarques/{embarque}/liquidacion/documentos', [DocumentoLiquidacionController::class, 'store'])->name('documentos-liquidacion.store');
         Route::get('documentos-liquidacion/{documento}/pdf', [DocumentoLiquidacionController::class, 'pdf'])->name('documentos-liquidacion.pdf');
+        Route::patch('documentos-liquidacion/{documento}/anular', [DocumentoLiquidacionController::class, 'anular'])->name('documentos-liquidacion.anular');
         Route::get('embarques/{embarque}/liquidacion/cerrar', [DocumentoLiquidacionController::class, 'cerrarLiquidacion'])->name('embarques.liquidacion.cerrar');
         Route::patch('embarques/{embarque}/liquidacion/comision', [DocumentoLiquidacionController::class, 'actualizarComision'])->name('embarques.liquidacion.comision');
 

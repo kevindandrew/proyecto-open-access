@@ -34,6 +34,9 @@ class DocumentoLiquidacion extends Model
         'fecha',
         'observaciones',
         'id_empleado_generador',
+        'anulado_en',
+        'motivo_anulacion',
+        'id_empleado_anulador',
     ];
 
     protected function casts(): array
@@ -43,6 +46,7 @@ class DocumentoLiquidacion extends Model
             'monto' => 'decimal:2',
             'monto_origen' => 'decimal:2',
             'tipo_cambio' => 'decimal:4',
+            'anulado_en' => 'datetime',
         ];
     }
 
@@ -69,6 +73,22 @@ class DocumentoLiquidacion extends Model
     public function empleadoGenerador(): BelongsTo
     {
         return $this->belongsTo(Empleado::class, 'id_empleado_generador', 'id_empleado');
+    }
+
+    public function empleadoAnulador(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class, 'id_empleado_anulador', 'id_empleado');
+    }
+
+    public function estaAnulado(): bool
+    {
+        return $this->anulado_en !== null;
+    }
+
+    /** Documentos que cuentan: los que no fueron anulados. */
+    public function scopeVigentes($query)
+    {
+        return $query->whereNull('anulado_en');
     }
 
     public function lineas(): HasMany

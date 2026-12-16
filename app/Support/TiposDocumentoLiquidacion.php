@@ -91,6 +91,14 @@ class TiposDocumentoLiquidacion
      * ("El monto de esta Nota... puede/debe ser cancelado...") en el PDF —
      * Invoice y Nota de Descuento van sin ese bloque.
      */
+    public static function encabezadoCliente(string $tipo): bool
+    {
+        // Nota de Cobranza y Nota de Reembolso no son facturas: el bloque del
+        // destinatario va como "Cliente / Client", sin NIT, con dirección y
+        // ciudad. El resto sigue como "Facturar a / Bill to".
+        return in_array($tipo, ['nota_reembolso', 'nota_cobranza'], true);
+    }
+
     public static function llevaDisclaimerLegal(string $tipo): bool
     {
         return in_array($tipo, ['nota_reembolso', 'nota_cobranza', 'nota_interna'], true);

@@ -37,9 +37,24 @@
         .disclaimer { margin-top: 18px; font-size: 9px; line-height: 1.5; color: #4b5563; }
         .disclaimer p { margin: 0 0 4px; }
         .footer { margin-top: 30px; font-size: 9px; color: #9ca3af; text-align: center; }
+        .sello-anulado {
+            position: fixed; top: 38%; left: 8%; width: 84%; text-align: center;
+            font-size: 90px; font-weight: bold; color: #dc2626; opacity: 0.18;
+            transform: rotate(-30deg); letter-spacing: 12px;
+        }
+        .aviso-anulado {
+            margin: 0 0 10px; padding: 6px 8px; border: 1px solid #dc2626; color: #b91c1c;
+            font-size: 10px;
+        }
     </style>
 </head>
 <body>
+    @if ($documento['anulado'] ?? false)
+        <div class="sello-anulado">ANULADO</div>
+        <div class="aviso-anulado">
+            <strong>DOCUMENTO ANULADO</strong> el {{ $documento['anulado_en'] }}{{ $documento['motivo_anulacion'] ? ' — Motivo: '.$documento['motivo_anulacion'] : '' }}
+        </div>
+    @endif
     <table class="encabezado">
         <tr>
             <td style="width: 45%;">
@@ -92,19 +107,28 @@
         </tr>
     </table>
 
-    <div class="bloque-titulo">Facturar a / Bill to</div>
+    @php $encabezadoCliente = $documento['encabezadoCliente'] ?? false; @endphp
+    <div class="bloque-titulo">{{ $encabezadoCliente ? 'Cliente / Client' : 'Facturar a / Bill to' }}</div>
     <table class="datos">
         <tr>
             <td class="valor" colspan="2" style="font-size: 13px;">{{ $contraparte['nombre'] ?? '—' }}</td>
         </tr>
-        <tr>
-            <td class="etiqueta">NIT</td>
-            <td class="valor">{{ $contraparte['nit'] ?: '—' }}</td>
-        </tr>
+        @unless ($encabezadoCliente)
+            <tr>
+                <td class="etiqueta">NIT</td>
+                <td class="valor">{{ $contraparte['nit'] ?: '—' }}</td>
+            </tr>
+        @endunless
         <tr>
             <td class="etiqueta">Dirección</td>
             <td class="valor">{{ $contraparte['direccion'] ?: '—' }}</td>
         </tr>
+        @if ($encabezadoCliente)
+            <tr>
+                <td class="etiqueta">Ciudad</td>
+                <td class="valor">{{ $contraparte['ciudad'] ?: '—' }}</td>
+            </tr>
+        @endif
     </table>
 
     <table class="lineas">
